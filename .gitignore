@@ -1,0 +1,8 @@
+*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/template.html
+!/yearbook.mjs
+!/test.mjs
+!/preview.png
