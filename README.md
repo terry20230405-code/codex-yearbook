@@ -14,7 +14,7 @@ A local, interactive year in review for Codex. Generates a standalone HTML repor
 node yearbook.mjs
 ~~~
 
-用浏览器打开 output 文件夹中的 HTML。默认统计本地时区的今年，并显示识别出的仓库名称和工作目录名称，支持方向键、点击和左右滑动。已存在的报告不会被覆盖，可通过 --out 指定新文件名。
+用浏览器打开 output 文件夹中的 HTML。HTML 已包含完整正文；手机文件预览即使禁用 JavaScript，也可以向下滚动阅读。支持 JavaScript 时启用翻页，手机采用直接切换，桌面保留翻页动画。默认统计本地时区的今年，并显示识别出的仓库名称和工作目录名称，支持方向键、点击和左右滑动。已存在的报告不会被覆盖，可通过 --out 指定新文件名。
 
 ## 直接交给 Codex
 
@@ -52,6 +52,6 @@ node yearbook.mjs --anonymous-projects --out output/anonymous.html
 
 ## 开发
 
-运行 `node --test test.mjs`。解析和词表在 yearbook.mjs，项目归属识别在 projects.mjs，本机项目资料读取在 project-index.mjs，排版、动画与称号规则在 template.html。请使用虚构数据复现问题。仓库采用文件白名单，新增源码时请同步更新 .gitignore。
+运行 `node --test test.mjs`。解析和词表在 yearbook.mjs，项目归属识别在 projects.mjs，本机项目资料读取在 project-index.mjs，正文与称号规则在 report.mjs，排版与交互动画在 template.html。请使用虚构数据复现问题。仓库采用文件白名单，新增源码时请同步更新 .gitignore。
 
 MIT · 非 OpenAI 官方项目。

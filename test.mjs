@@ -1,5 +1,5 @@
 import test from 'node:test';
-import vm from 'node:vm';
+import {renderReport} from './report.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,6 +23,9 @@ function fixture(t){
       {cwd:dir,stdio:'pipe'});
     const html=fs.readFileSync(path.join(dir,'test.html'),'utf8');
     assert.doesNotMatch(html,/private-sentinel|secret-directory|<script>bad/);
+    assert.doesNotMatch(html,/__REPORT_(?:DATA|PAGES|INFO|TITLE|HEADER)__/);
+    assert.equal((html.match(/<section class=/g)||[]).length,9);
+    assert.match(html,/<div id=deck><section class=/);
     const d=JSON.parse(html.match(/^const d=(.+)$/m)[1]);
     assert.equal(Object.values(d.projects).reduce((sum,n)=>sum+n,0)+d.projectSummary.conversations+d.projectSummary.unassigned,d.num);
     return d;
@@ -91,14 +94,7 @@ test('a client upgrade keeps old turns and deduplicates mirrored messages',t=>{
   assert.equal(d.words['修复'],3);
 });
 
-function renderPages(d){
-  const template=fs.readFileSync(new URL('template.html',import.meta.url),'utf8');
-  const script=template.replace('__REPORT_DATA__',()=>JSON.stringify(d)).match(/<script>([\s\S]*)<\/script>/)[1];
-  const deck={innerHTML:''};
-  vm.runInNewContext(script.slice(0,script.indexOf('deck.querySelectorAll')),
-    {deck,document:{querySelector:()=>({})},info:{insertAdjacentHTML(){}}},{timeout:1000});
-  return deck.innerHTML;
-}
+const renderPages=d=>renderReport(d).pages;
 
 // Repository fixtures are synthetic; tests never consult private session logs.
 import {createProjectResolver} from './projects.mjs';
@@ -363,4 +359,16 @@ test('CLI uses local desktop names, separates ordinary chats and anonymizes name
     if(anonymous)assert.doesNotMatch(html,/Friendly Project/);
     assert.match(renderPages(d),/普通会话 1 条消息/);
   }
+});
+
+test('static rendering includes all pages and escapes project names without browser scripts',()=>{
+ const d={year:2026,name:'<MY>',demo:true,files:1,errors:0,num:1,sessions:1,days:{'01-01':1},hours:{12:1},months:{1:1},words:{},again:0,models:{'<model>':1},projects:{'<project>':1},tokens:[100,20,5],measured:1};
+ const {pages,info,title}=renderReport(d);
+ assert.equal((pages.match(/<section class=/g)||[]).length,9);
+ assert.doesNotMatch(pages,/<section hidden|<MY>|<model>|<project>/);
+ assert.match(pages,/&lt;project&gt;/);
+ assert.match(pages,/id="titleCard" role="status"><strong>/);
+ assert.match(pages,/class="wish" aria-hidden="false"/);
+ assert.match(info,/统计/);
+ assert.equal(title,'2026 Codex 年度报告');
 });

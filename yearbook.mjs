@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {renderReport} from './report.mjs';
 import {createProjectResolver} from './projects.mjs';
 import {loadProjectIndex} from './project-index.mjs';
 import path from 'node:path';
@@ -160,7 +161,9 @@ d.sessions=sessions.size;
 if(d.errors)console.warn('无法解析的行或文件',d.errors);
 if(!d.num)throw Error('没有找到该年度的用户消息，请检查 --year 和 --dir。');
 const json=JSON.stringify(d).replaceAll('<','\\u003c').replaceAll('>','\\u003e');
-const html=fs.readFileSync(new URL('template.html',import.meta.url),'utf8').replace('__REPORT_DATA__',()=>json);
+const rendered=renderReport(d);
+const replacements={__REPORT_DATA__:json,__REPORT_PAGES__:rendered.pages,__REPORT_INFO__:rendered.info,__REPORT_TITLE__:rendered.title,__REPORT_HEADER__:rendered.header};
+const html=fs.readFileSync(new URL('template.html',import.meta.url),'utf8').replace(/__REPORT_(?:DATA|PAGES|INFO|TITLE|HEADER)__/g,key=>replacements[key]);
 const out=opt.out||'output/'+(opt.demo?'demo':'yearbook-'+year)+'.html';
 if(!out.endsWith('.html'))throw Error('Output must end in .html');
 fs.mkdirSync(path.dirname(out),{recursive:true});
