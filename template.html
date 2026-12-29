@@ -128,7 +128,7 @@ const awardData=night>d.num*.4?['深夜','探索者','夜深了，还有一个�
  ['动手','实验家','这一年，你和 Codex 的故事从 '+dates[0]+' 开始。']
 document.title=y+' Codex 年度报告'
 document.querySelector('header>span').textContent='CODEX　/　'+y+(d.demo?'　虚构演示':'')
-info.insertAdjacentHTML('beforeend','<p>'+(d.demo?'演示数据均为虚构。':'按生成设备的本地时间统计 '+y+' 年。')+'扫描 '+d.files+' 份日志，解析异常 '+d.errors+' 处。按回合 ID 去重，排除已识别的子智能体。项目按工作目录统计。每条消息中，同一个预设词只计一次。</p><p>用量来自 '+d.measured+' 份有累计计数的日志，分支继承、计数重置或记录缺失会影响结果。缓存已计入输入。自填单价只供试算。称号按活跃时间、用词、连续天数和项目数依次匹配。</p>')
+info.insertAdjacentHTML('beforeend','<p>'+(d.demo?'演示数据均为虚构。':'按生成设备的本地时间统计 '+y+' 年。')+'扫描 '+d.files+' 份日志，解析异常 '+d.errors+' 处。按回合 ID 去重，排除已识别的子智能体。项目按工作目录统计。每条消息中，同一个预设词只计一次。</p><p>用量来自 '+d.measured+' 份有累计计数的日志，按年内最后一次累计值减去年初前的最后一次计数估算。分支继承、计数重置或记录缺失会影响结果。缓存已计入输入。自填单价只供试算。称号按活跃时间、用词、连续天数和项目数依次匹配。</p>')
 page('red cover opening',esc(d.name)+'　/　'+y,'',art+'<h1>Codex<br>年度报告</h1><button class="begin" onclick="go(1)">开启我的年度报告<span aria-hidden="true">→</span></button>')
 page('','01　/　活跃日历','最长连续使用 <span class=ink>'+streak+' 天</span>','<p>'+dates.length+' 个活跃日，'+fmt(d.sessions)+' 个会话，共 '+fmt(d.num)+' 条消息。<br>'+best+' 这一天发了 '+fmt(count)+' 条。</p>'+heat()+'<div class="row hint"><span>1 月　→　12 月</span></div>')
 page('dark','02　/　每月消息','最忙的是 <strong>'+month+' 月</strong>','<p>这个月发了 '+fmt(mc)+' 条消息，占全年记录的 '+pct(mc)+'。</p>'+bars(d.months,12))

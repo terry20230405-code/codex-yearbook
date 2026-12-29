@@ -53,3 +53,22 @@ test('demo runs without sessions',t=>{
   assert.equal(d.demo,true);
   assert.equal(d.num,900);
 });
+
+test('embedded Unicode separators do not split JSONL records',t=>{
+  const d=fixture(t)({'unicode.jsonl.zst':[
+    event({type:'user_message',message:'测试\u2028为什么\u2029private-sentinel'})
+  ]});
+  assert.equal(d.num,1);
+  assert.equal(d.errors,0);
+  assert.equal(d.words['为什么'],1);
+});
+test('year-end snapshot accounts for corrections and cross-year history',t=>{
+  const usage=(n,date)=>event({type:'token_count',info:{total_token_usage:{
+    input_tokens:n,cached_input_tokens:n/2,output_tokens:n/10
+  }}},'event_msg',date);
+  const d=fixture(t)({'counter.jsonl':[
+    usage(100,'2023-12-30T12:00:00'),event({type:'user_message',message:'测试'}),
+    usage(400),usage(240),usage(300),usage(900,'2025-03-01T12:00:00')
+  ]});
+  assert.deepEqual(d.tokens,[200,100,20]);
+});

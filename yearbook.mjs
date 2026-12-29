@@ -2,7 +2,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createZstdDecompress} from 'node:zlib';
-import {createInterface} from 'node:readline';
+import {StringDecoder} from 'node:string_decoder';
+
+// JSONL uses LF or CRLF. U+2028 and U+2029 are valid inside JSON strings.
+async function* jsonLines(input){
+  const decoder=new StringDecoder('utf8');
+  let pending='';
+  for await(const chunk of input){
+    const parts=decoder.write(chunk).split('\n');
+    if(parts.length===1){pending+=parts[0];continue}
+    yield pending+parts[0];
+    for(let i=1;i<parts.length-1;i++)yield parts[i];
+    pending=parts.at(-1);
+  }
+  pending+=decoder.end();
+  if(pending)yield pending;
+}
 import {parseArgs} from 'node:util';
 import {pipeline} from 'node:stream/promises';
 
@@ -48,13 +63,14 @@ function* logs(dir){
 }
 async function scan(file){
   const events=[],legacy=[],models=new Map();
-  let session=file,cwd='',current='',sub=false,seq=0,prev=[0,0,0],usage=[0,0,0],measured=false;
+  let baseline=[0,0,0];
+  let session=file,cwd='',current='',sub=false,seq=0,usage=[0,0,0],measured=false;
   function message(list,time,id,value){
     const text=String(value||'').split(/## My request[^:]*:/i).at(-1).trim().toLowerCase();
     list.push([time,id,words.filter(k=>text.includes(k)),text==='继续']);
   }
   async function read(input){
-    for await(const line of createInterface({input,crlfDelay:Infinity})){
+    for await(const line of jsonLines(input)){
       if(!line.trim())continue;
       let event;
       try{event=JSON.parse(line)}catch{d.errors++;continue}
@@ -78,11 +94,14 @@ async function scan(file){
       const t=p.info?.total_token_usage;
       if(p.type==='token_count'&&t){
         const now=[t.input_tokens,t.cached_input_tokens,t.output_tokens].map(x=>Number(x)||0);
+        if(time.getFullYear()<year)baseline=now;
         if(time.getFullYear()===year){
           measured=true;
-          now.forEach((v,i)=>usage[i]+=Math.max(0,v-prev[i]));
+          // Cumulative counters may roll back. Keep the final snapshot
+          // minus the pre-year baseline instead of adding every rise.
+          usage=now.map((v,i)=>Math.max(0,v-baseline[i]));
         }
-        prev=now;
+
       }
     }
   }
