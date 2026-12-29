@@ -52,7 +52,7 @@ function origin(config){
   return '';
 }
 
-export function createProjectResolver(){
+export function createProjectResolver({index}={}){
   const roots=new Map(),cache=new Map();
   function localRepository(cwd){
     // A foreign or relative logged path must never be resolved under this process's cwd.
@@ -86,20 +86,40 @@ export function createProjectResolver(){
     for(const v of visited)roots.set(v,null);
     return null;
   }
-  return ({cwd='',git}={})=>{
+  const applicationsByRepository=new Map();
+  for(const {cwd,project}of index?.knownRoots?.()||[]){
+    const repository=localRepository(cwd);if(!repository)continue;
+    if(!applicationsByRepository.has(repository.key))applicationsByRepository.set(repository.key,new Set());
+    applicationsByRepository.get(repository.key).add(project);
+  }
+  const applicationFor=repository=>{
+    const projects=applicationsByRepository.get(repository.key);
+    return projects?.size===1?[...projects][0]:repository;
+  };
+  const resolve=(context={})=>{
+    context=index?.complete(context)||context;
+    const application=index?.resolve(context);if(application)return application;
+    const {cwd='',git}=context;
     const logged=repository(git?.repository_url);
-    if(logged)return logged;
+    if(logged)return applicationFor(logged);
     if(typeof cwd!=='string'||!cwd.trim())return null;
     const key=normalized(cwd);
     if(cache.has(key))return cache.get(key);
     let result=localRepository(cwd);
+    if(result)result=applicationFor(result);
     if(!result){
       // Projectless desktop chats live here. Slugs such as work/ze are not project names.
-      const generated=chatBoundary(cwd)!==null;
+      const generated=chatBoundary(cwd)!==null||/(?:^|[\\/])\.chatgpt-projects(?:[\\/]|$)/i.test(cwd);
       const name=basename(cwd);
       result=generated||!name||name==='.'||name==='/'||/^[a-z]:\\?$/i.test(name)?null:
         {key:'directory:'+key,name,kind:'directory'};
     }
     cache.set(key,result);return result;
   };
+  resolve.isOrdinary=context=>{
+    context=index?.complete(context)||context;
+    if(index?.hasMembership(context.session))return false;
+    return !!index?.isOrdinary(context.session)||chatBoundary(context.cwd||'')!==null;
+  };
+  return resolve;
 }

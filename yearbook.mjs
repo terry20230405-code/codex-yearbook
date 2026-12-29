@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import {createProjectResolver} from './projects.mjs';
+import {loadProjectIndex} from './project-index.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import {createZstdDecompress} from 'node:zlib';
@@ -36,10 +37,13 @@ if(!Number.isInteger(year)||year<2000||year>9999) throw Error('Expected --year Y
 const root=opt.dir || path.join(process.env.CODEX_HOME || path.join(os.homedir(),'.codex'),'sessions');
 const d={year,name:opt.demo?'DEMO':(opt.name||'MY').trim().slice(0,24),demo:!!opt.demo,
   files:0,errors:0,num:0,sessions:0,days:{},hours:{},months:{},words:{},again:0,
-  models:Object.create(null),projects:Object.create(null),projectSummary:{repositories:0,directories:0,unassigned:0},tokens:[0,0,0],measured:0};
+  models:Object.create(null),projects:Object.create(null),projectSummary:{repositories:0,appProjects:0,directories:0,conversations:0,unassigned:0},tokens:[0,0,0],measured:0};
 const words='怎么 为什么 继续 帮我 解释 检查 修复 代码 测试 调试 优化 设计 修改 生成 论文 公式 数据 翻译 分析 运行 安装 项目 部署 直接 学习 实验 复习 fix test build explain refactor debug review implement update create'.split(' ');
 const seen=new Set(),projects=new Map(),sessions=new Set();
-const resolveProject=createProjectResolver(),labels=new Set();
+const home=opt.dir?(path.basename(path.resolve(root)).toLowerCase()==='sessions'?path.dirname(path.resolve(root)):null):path.dirname(root);
+const projectIndex=await loadProjectIndex(opt.demo?null:home);
+if(projectIndex.warnings.length)console.warn('部分本地项目资料无法读取，将使用其余资料识别项目。');
+const resolveProject=createProjectResolver({index:projectIndex}),labels=new Set();
 const pad=n=>String(n).padStart(2,'0');
 const add=(obj,k)=>obj[k]=(obj[k]||0)+1;
 function record(time,id,session,context,model,terms,again){
@@ -49,17 +53,18 @@ function record(time,id,session,context,model,terms,again){
   const month=time.getMonth()+1;
   add(d.days,pad(month)+'-'+pad(time.getDate()));
   add(d.months,month); add(d.hours,time.getHours());
-  const project=resolveProject(context);
+  const hint={...context,session};
+  const project=resolveProject(hint);
   if(project){
     if(!projects.has(project.key)){
       const base=!opt['anonymous-projects']?project.name+(project.kind==='directory'?'（工作目录）':''):'项目 '+pad(projects.size+1);
       let label=base,number=2;
       while(labels.has(label))label=base+'（'+(number++)+'）';
       labels.add(label);projects.set(project.key,label);
-      d.projectSummary[project.kind==='repository'?'repositories':'directories']++;
+      d.projectSummary[project.kind==='repository'?'repositories':project.kind==='application'?'appProjects':'directories']++;
     }
     add(d.projects,projects.get(project.key));
-  }else d.projectSummary.unassigned++;
+  }else d.projectSummary[resolveProject.isOrdinary(hint)?'conversations':'unassigned']++;
   add(d.models,model||'未标记');
   for(const term of terms)add(d.words,term);
   if(again)d.again++;
