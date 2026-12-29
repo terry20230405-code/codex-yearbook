@@ -72,3 +72,18 @@ test('year-end snapshot accounts for corrections and cross-year history',t=>{
   ]});
   assert.deepEqual(d.tokens,[200,100,20]);
 });
+
+test('a client upgrade keeps old turns and deduplicates mirrored messages',t=>{
+  const old=id=>event({type:'user_message',turn_id:id,message:'修复'});
+  const recent=id=>event({type:'item_completed',turn_id:id,
+    item:{type:'UserMessage',content:[{text:'测试'}]}});
+  const d=fixture(t)({
+    'a.jsonl':[old('a'),old('b')],
+    'b.jsonl.zst':[recent('c'),recent('d')],
+    'c.jsonl':[old('e'),old('f'),recent('f')]
+  });
+  assert.equal(d.errors,0);
+  assert.equal(d.num,6);
+  assert.equal(d.words['测试'],3);
+  assert.equal(d.words['修复'],3);
+});

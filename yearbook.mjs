@@ -110,7 +110,11 @@ async function scan(file){
   else await pipeline(input,read);
   if(sub)return;
   const start=d.num;
-  for(const [time,id,terms,again] of events.length?events:legacy){
+  // A session can span a client upgrade. Keep completed events first so
+  // the shared turn ID removes mirrored legacy messages, not older turns.
+  // Unkeyed legacy entries cannot reliably be paired in mixed logs.
+  const messages=events.length ? events.concat(legacy.filter(row=>row[1])) : legacy;
+  for(const [time,id,terms,again] of messages){
     record(time,id||session+'#'+(++seq),session,cwd,models.get(id),terms,again);
   }
   if(measured&&d.num>start){
