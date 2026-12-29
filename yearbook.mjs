@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {createProjectResolver} from './projects.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import {createZstdDecompress} from 'node:zlib';
@@ -24,10 +25,10 @@ import {pipeline} from 'node:stream/promises';
 const {values: opt} = parseArgs({options:{
   year:{type:'string'}, dir:{type:'string'}, name:{type:'string'},
   out:{type:'string'}, demo:{type:'boolean'}, help:{type:'boolean'},
-  'show-projects':{type:'boolean'}
+  'show-projects':{type:'boolean'}, 'anonymous-projects':{type:'boolean'}
 }});
 if(opt.help){
-  console.log('node yearbook.mjs [--year YYYY] [--name Alex] [--dir sessions] [--out report.html] [--show-projects] [--demo]');
+  console.log('node yearbook.mjs [--year YYYY] [--name Alex] [--dir sessions] [--out report.html] [--anonymous-projects] [--demo]');
   process.exit(0);
 }
 const year=Number(opt.year || new Date().getFullYear());
@@ -35,21 +36,30 @@ if(!Number.isInteger(year)||year<2000||year>9999) throw Error('Expected --year Y
 const root=opt.dir || path.join(process.env.CODEX_HOME || path.join(os.homedir(),'.codex'),'sessions');
 const d={year,name:opt.demo?'DEMO':(opt.name||'MY').trim().slice(0,24),demo:!!opt.demo,
   files:0,errors:0,num:0,sessions:0,days:{},hours:{},months:{},words:{},again:0,
-  models:Object.create(null),projects:Object.create(null),tokens:[0,0,0],measured:0};
+  models:Object.create(null),projects:Object.create(null),projectSummary:{repositories:0,directories:0,unassigned:0},tokens:[0,0,0],measured:0};
 const words='怎么 为什么 继续 帮我 解释 检查 修复 代码 测试 调试 优化 设计 修改 生成 论文 公式 数据 翻译 分析 运行 安装 项目 部署 直接 学习 实验 复习 fix test build explain refactor debug review implement update create'.split(' ');
 const seen=new Set(),projects=new Map(),sessions=new Set();
+const resolveProject=createProjectResolver(),labels=new Set();
 const pad=n=>String(n).padStart(2,'0');
 const add=(obj,k)=>obj[k]=(obj[k]||0)+1;
-function record(time,id,session,cwd,model,terms,again){
+function record(time,id,session,context,model,terms,again){
   if(time.getFullYear()!==year||seen.has(id)||model==='codex-auto-review')return;
   seen.add(id); sessions.add(session);
   d.num++;
   const month=time.getMonth()+1;
   add(d.days,pad(month)+'-'+pad(time.getDate()));
   add(d.months,month); add(d.hours,time.getHours());
-  if(!projects.has(cwd)) projects.set(cwd,projects.size+1);
-  const label=opt['show-projects']&&cwd?cwd.split(/[\\/]/).filter(Boolean).pop():null;
-  add(d.projects,label||'项目 '+pad(projects.get(cwd)));
+  const project=resolveProject(context);
+  if(project){
+    if(!projects.has(project.key)){
+      const base=!opt['anonymous-projects']?project.name+(project.kind==='directory'?'（工作目录）':''):'项目 '+pad(projects.size+1);
+      let label=base,number=2;
+      while(labels.has(label))label=base+'（'+(number++)+'）';
+      labels.add(label);projects.set(project.key,label);
+      d.projectSummary[project.kind==='repository'?'repositories':'directories']++;
+    }
+    add(d.projects,projects.get(project.key));
+  }else d.projectSummary.unassigned++;
   add(d.models,model||'未标记');
   for(const term of terms)add(d.words,term);
   if(again)d.again++;
@@ -62,12 +72,12 @@ function* logs(dir){
   }
 }
 async function scan(file){
-  const events=[],legacy=[],models=new Map();
+  const events=[],legacy=[],models=new Map(),contexts=new Map();
   let baseline=[0,0,0];
-  let session=file,cwd='',current='',sub=false,seq=0,usage=[0,0,0],measured=false;
+  let context={},session=file,current='',sub=false,seq=0,usage=[0,0,0],measured=false;
   function message(list,time,id,value){
     const text=String(value||'').split(/## My request[^:]*:/i).at(-1).trim().toLowerCase();
-    list.push([time,id,words.filter(k=>text.includes(k)),text==='继续']);
+    list.push([time,id,words.filter(k=>text.includes(k)),text==='继续',context]);
   }
   async function read(input){
     for await(const line of jsonLines(input)){
@@ -78,12 +88,14 @@ async function scan(file){
       if(!p)continue;
       const time=new Date(timestamp);
       if(type==='session_meta'){
-        session=p.id||p.session_id||file; cwd=p.cwd||'';
+        session=p.id||p.session_id||file; context={cwd:p.cwd||'',git:p.git};
         sub ||= p.source==='subagent'||!!p.source?.subagent;
       }
       if(type==='turn_context'){
         current=p.turn_id||'';
-        if(current)models.set(current,p.model);
+        if(p.cwd&&p.cwd!==context.cwd)context={cwd:p.cwd,git:p.git};
+        else if(p.git)context={...context,git:p.git};
+        if(current){models.set(current,p.model);contexts.set(current,context);}
       }
       if(type!=='event_msg')continue;
       if(p.type==='task_started')current=p.turn_id||'';
@@ -114,8 +126,8 @@ async function scan(file){
   // the shared turn ID removes mirrored legacy messages, not older turns.
   // Unkeyed legacy entries cannot reliably be paired in mixed logs.
   const messages=events.length ? events.concat(legacy.filter(row=>row[1])) : legacy;
-  for(const [time,id,terms,again] of messages){
-    record(time,id||session+'#'+(++seq),session,cwd,models.get(id),terms,again);
+  for(const [time,id,terms,again,snapshot] of messages){
+    record(time,id||session+'#'+(++seq),session,contexts.get(id)||snapshot,models.get(id),terms,again);
   }
   if(measured&&d.num>start){
     d.measured++;
@@ -127,7 +139,7 @@ if(opt.demo){
   const random=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);
   for(let i=0;i<900;i++){
     const t=new Date(year,0,1+Math.floor(Math.sqrt(random())*360),Math.floor(7+random()*16));
-    record(t,i,'s'+i%40,'demo'+i%6,['model-A','model-B','model-C'][i%3],
+    record(t,i,'s'+i%40,{cwd:'demo'+i%6,git:{repository_url:'https://example.invalid/demo/project-'+i%6+'.git'}},['model-A','model-B','model-C'][i%3],
       [words[Math.floor(random()**2*12)],words[12+i%7]],false);
   }
   d.tokens=[3200000,2510000,142000]; d.measured=d.files=40;
